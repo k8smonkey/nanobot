@@ -1472,6 +1472,22 @@ class OpenAICompatProvider(LLMProvider):
         )
 
 
+    @asynccontextmanager
+    async def _langfuse_session(self, provider_context: "ProviderCallContext | None"):
+        """Propagate the nanobot session_id into Langfuse generations.
+
+        No-op unless Langfuse tracing is requested (env-gated) and the call
+        carries a session. Langfuse drops session ids >= 200 chars, so
+        truncate defensively."""
+        session_id = provider_context.session_id if provider_context else None
+        if tracing.requested() and session_id and importlib.util.find_spec("langfuse"):
+            from langfuse import propagate_attributes
+
+            with propagate_attributes(session_id=session_id[:199]):
+                yield
+        else:
+            yield
+
     async def chat(
         self,
         messages: list[dict[str, Any]],
@@ -1513,10 +1529,11 @@ class OpenAICompatProvider(LLMProvider):
                 extra_headers=affinity,
             )
             kwargs = await prepare_inline_images(kwargs)
-            chat_raw = cast(
-                Any,
-                await _chat_completion(client, **kwargs),
-            )
+            async with self._langfuse_session(provider_context):
+                chat_raw = cast(
+                    Any,
+                    await _chat_completion(client, **kwargs),
+                )
             return self._parse(chat_raw)
         except Exception as e:
             response = self._handle_error(e, spec=self._spec, api_base=self.api_base)
@@ -1578,10 +1595,11 @@ class OpenAICompatProvider(LLMProvider):
             kwargs["stream"] = True
             kwargs["timeout"] = idle_timeout_s
             kwargs["stream_options"] = {"include_usage": True}
-            chat_stream = cast(
-                Any,
-                await _chat_completion(client, **kwargs),
-            )
+            async with self._langfuse_session(provider_context):
+                chat_stream = cast(
+                    Any,
+                    await _chat_completion(client, **kwargs),
+                )
             async with _managed_chat_stream(chat_stream) as stream:
                 accumulator = self._ChatStreamAccumulator(type(self))
                 parse_error: Exception | None = None
