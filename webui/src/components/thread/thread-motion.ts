@@ -119,6 +119,9 @@ interface ThreadMotionCoordinatorOptions {
 }
 
 const GEOMETRY_EPSILON_PX = 0.5;
+// Within this distance of the live tail the reader is treated as following
+// it, so streaming growth keeps the tail pinned instead of stranding them.
+const NEAR_TAIL_PX = 48;
 
 type ThreadScrollOwner = "automatic" | "navigation" | "user";
 
@@ -377,7 +380,12 @@ export class ThreadMotionCoordinator {
   }
 
   private automaticMode(): AutomaticThreadMotionMode {
-    return this.turnId ? "idle" : "follow-latest";
+    // Explicit tail navigation and voluntary resumes stick even while a turn
+    // is streaming. Submitted prompts still anchor first (anchor-prompt /
+    // reading-prompt) and a new turn still drops a prior follow via
+    // updateTurn(); only an explicit return to the tail re-enters follow.
+    // User scroll intent exits follow through the user-scroll transition.
+    return "follow-latest";
   }
 
   private transition(event: ThreadMotionEvent): boolean {
@@ -435,6 +443,18 @@ export class ThreadMotionCoordinator {
       return;
     }
     if (this.mode === "follow-latest") {
+      if (geometry.contentEndTop - geometry.scrollTop > GEOMETRY_EPSILON_PX) {
+        this.camera.jumpTo(geometry.contentEndTop);
+      }
+      return;
+    }
+    // Stick to the tail when the reader is already there: growth while the
+    // viewport sits within NEAR_TAIL_PX of the content end re-enters follow
+    // instead of leaving the tail below the fold. A reader parked on the
+    // submitted prompt (far from the tail) keeps the prompt anchored.
+    if ((this.mode === "idle" || this.mode === "reading-prompt")
+      && geometry.contentEndTop - geometry.scrollTop <= NEAR_TAIL_PX) {
+      this.mode = "follow-latest";
       if (geometry.contentEndTop - geometry.scrollTop > GEOMETRY_EPSILON_PX) {
         this.camera.jumpTo(geometry.contentEndTop);
       }

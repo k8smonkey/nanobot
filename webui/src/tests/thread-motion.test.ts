@@ -177,7 +177,8 @@ describe("ThreadMotionCoordinator", () => {
       expect(coordinator.snapshot().mode, `takeover ${timing}`).toBe("browsing-history");
     }
 
-    // Reaching the tail during a turn returns to idle without resuming streaming follow.
+    // Reaching the tail during a turn resumes streaming follow until the
+    // reader takes control again.
     {
       const { camera, coordinator, onAutoFollow, advanceFrame, setGeometry, settleCamera } = motionHarness();
       coordinator.updateTurn("turn-1");
@@ -188,14 +189,20 @@ describe("ThreadMotionCoordinator", () => {
       coordinator.handleUserScrollIntent(true, true);
       expect(coordinator.observeScroll(true)).toBe("automatic");
       expect(onAutoFollow).toHaveBeenCalledTimes(1);
-      expect(coordinator.snapshot().mode).toBe("idle");
+      expect(coordinator.snapshot().mode).toBe("follow-latest");
       camera.jumpTo.mockClear();
       camera.navigateTo.mockClear();
       setGeometry({ scrollHeight: 2_400 });
       coordinator.invalidateGeometry();
       advanceFrame();
-      expect(camera.jumpTo).not.toHaveBeenCalled();
+      expect(camera.jumpTo).toHaveBeenCalledWith(1_900);
       expect(camera.navigateTo).not.toHaveBeenCalled();
+      coordinator.takeUserControl();
+      camera.jumpTo.mockClear();
+      setGeometry({ scrollHeight: 2_600 });
+      coordinator.invalidateGeometry();
+      advanceFrame();
+      expect(camera.jumpTo).not.toHaveBeenCalled();
     }
   });
 
@@ -268,7 +275,7 @@ describe("ThreadMotionCoordinator", () => {
   });
 
   it("handles explicit latest navigation retargeting, scroll-less settlement, and override while already following", () => {
-    // Retargets explicit latest navigation while moving, then stops following during an active turn.
+    // Retargets explicit latest navigation while moving, then keeps following during an active turn.
     {
       const { camera, coordinator, advanceFrame, setCameraFollowing, setGeometry } = motionHarness();
       coordinator.updateTurn("turn-1");
@@ -283,12 +290,38 @@ describe("ThreadMotionCoordinator", () => {
       expect(camera.navigateTo.mock.calls).toEqual([[1_200], [1_350]]);
       setCameraFollowing(false);
       expect(coordinator.observeScroll(true)).toBe("navigation");
-      expect(coordinator.snapshot().mode).toBe("idle");
+      expect(coordinator.snapshot().mode).toBe("follow-latest");
       camera.jumpTo.mockClear();
       setGeometry({ scrollTop: 1_600, scrollHeight: 2_300 });
       coordinator.invalidateGeometry();
       advanceFrame();
+      expect(camera.jumpTo).toHaveBeenCalledWith(1_800);
+    }
+
+    // Promotes idle/reading-prompt to follow when the reader is already at
+    // the tail, but not when parked on the submitted prompt.
+    {
+      const { camera, coordinator, advanceFrame, setGeometry, settleCamera } = motionHarness();
+      coordinator.updateTurn("turn-1");
+      coordinator.anchorSubmittedPrompt("prompt-1");
+      advanceFrame();
+      settleCamera();
+      expect(coordinator.snapshot().mode).toBe("reading-prompt");
+      // Parked on the prompt, far from the tail: growth must not follow.
+      setGeometry({ scrollHeight: 2_200 });
+      coordinator.invalidateGeometry();
+      advanceFrame();
       expect(camera.jumpTo).not.toHaveBeenCalled();
+      expect(coordinator.snapshot().mode).toBe("reading-prompt");
+      // Reader at the tail: promotion keeps streaming pinned.
+      setGeometry({ scrollTop: 1_700, promptTop: 404 });
+      coordinator.invalidateGeometry();
+      advanceFrame();
+      expect(coordinator.snapshot().mode).toBe("follow-latest");
+      setGeometry({ scrollHeight: 2_400 });
+      coordinator.invalidateGeometry();
+      advanceFrame();
+      expect(camera.jumpTo).toHaveBeenCalledWith(1_900);
     }
 
     // Settles camera navigation without relying on a scroll event.
