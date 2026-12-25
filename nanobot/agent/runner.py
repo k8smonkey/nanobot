@@ -162,6 +162,7 @@ class AgentRunSpec:
     concurrent_tools: bool = False
     workspace: Path | None = None
     session_key: str | None = None
+    user_id: str | None = None
     provider_retry_mode: str = "standard"
     checkpoint_callback: CheckpointCallback | None = None
     consolidate_history: HistoryConsolidator | None = None
@@ -839,6 +840,7 @@ class AgentRunner:
             messages=messages,
             state=spec.provider_state,
             session_id=spec.session_key,
+            user_id=spec.user_id,
             checkpoint_callback=(
                 partial(self._checkpoint_compaction, session_ref)
                 if session_ref is not None
@@ -1183,6 +1185,8 @@ class AgentRunner:
             "reasoning_effort": effective_effort,
             "provider_context": replace(
                 provider_context or ProviderCallContext(),
+                session_id=spec.session_key,
+                user_id=spec.user_id,
                 response_preset=spec.runtime.model_preset or "",
                 output_reserve=generation.max_tokens if generation.auto_output_limit else None,
                 model_options=effective_options,

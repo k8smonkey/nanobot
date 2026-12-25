@@ -35,11 +35,13 @@ class ProviderConversationStateController:
         messages: list[dict[str, Any]],
         state: ProviderConversationState | None = None,
         session_id: str | None = None,
+        user_id: str | None = None,
         checkpoint_callback: Callable[[ProviderConversationState], Awaitable[None]] | None = None,
     ) -> None:
         self._provider = provider
         self._model = model
         self._session_id = session_id
+        self._user_id = user_id
         self._checkpoint_callback = checkpoint_callback
         self._state = (
             state
@@ -60,6 +62,7 @@ class ProviderConversationStateController:
         return ProviderCallContext(
             context_window_tokens=context_window_tokens,
             session_id=self._session_id,
+            user_id=self._user_id,
         )
 
     def estimate_request_context_tokens(
@@ -153,6 +156,7 @@ class ProviderConversationStateController:
                 else None
             ),
             session_id=self._session_id,
+            user_id=self._user_id,
             on_native_compaction=accept_compaction,
         )
 

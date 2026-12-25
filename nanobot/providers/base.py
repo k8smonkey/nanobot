@@ -255,6 +255,7 @@ class ProviderCallContext:
     conversation_state: ProviderConversationState | None = field(default=None, repr=False)
     context_window_tokens: int | None = None
     session_id: str | None = field(default=None, repr=False)
+    user_id: str | None = field(default=None, repr=False)
     events: EventSink = field(default=NO_EVENTS, repr=False, compare=False)
     response_preset: str | None = None
     response_is_fallback: bool = False

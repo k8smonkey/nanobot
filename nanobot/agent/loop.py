@@ -2046,6 +2046,7 @@ class AgentLoop:
                 concurrent_tools=True,
                 workspace=None if ephemeral else effective_scope.project_path,
                 session_key=session.key if session else None,
+                user_id=request_ctx.sender_id,
                 provider_retry_mode=run_ctx.settings.provider_retry_mode,
                 checkpoint_callback=(
                     partial(

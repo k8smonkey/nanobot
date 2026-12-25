@@ -1473,17 +1473,27 @@ class OpenAICompatProvider(LLMProvider):
 
 
     @asynccontextmanager
-    async def _langfuse_session(self, provider_context: "ProviderCallContext | None"):
-        """Propagate the nanobot session_id into Langfuse generations.
+    async def _langfuse_attribution(self, provider_context: "ProviderCallContext | None"):
+        """Propagate nanobot session_id/user_id into Langfuse generations.
 
         No-op unless Langfuse tracing is requested (env-gated) and the call
-        carries a session. Langfuse drops session ids >= 200 chars, so
-        truncate defensively."""
-        session_id = provider_context.session_id if provider_context else None
-        if tracing.requested() and session_id and importlib.util.find_spec("langfuse"):
+        carries attribution. Langfuse drops ids >= 200 chars, so truncate
+        defensively."""
+        attributes: dict[str, str] = {}
+        if provider_context:
+            if provider_context.session_id:
+                attributes["session_id"] = provider_context.session_id[:199]
+            if provider_context.user_id:
+                attributes["user_id"] = provider_context.user_id[:199]
+        try:
+            has_langfuse = importlib.util.find_spec("langfuse") is not None
+        except ValueError:
+            # Module already imported without a spec; the import below resolves it.
+            has_langfuse = True
+        if tracing.requested() and attributes and has_langfuse:
             from langfuse import propagate_attributes
 
-            with propagate_attributes(session_id=session_id[:199]):
+            with propagate_attributes(**attributes):
                 yield
         else:
             yield
@@ -1529,7 +1539,7 @@ class OpenAICompatProvider(LLMProvider):
                 extra_headers=affinity,
             )
             kwargs = await prepare_inline_images(kwargs)
-            async with self._langfuse_session(provider_context):
+            async with self._langfuse_attribution(provider_context):
                 chat_raw = cast(
                     Any,
                     await _chat_completion(client, **kwargs),
@@ -1595,7 +1605,7 @@ class OpenAICompatProvider(LLMProvider):
             kwargs["stream"] = True
             kwargs["timeout"] = idle_timeout_s
             kwargs["stream_options"] = {"include_usage": True}
-            async with self._langfuse_session(provider_context):
+            async with self._langfuse_attribution(provider_context):
                 chat_stream = cast(
                     Any,
                     await _chat_completion(client, **kwargs),
