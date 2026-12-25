@@ -814,10 +814,11 @@ describe("ThreadViewport", () => {
 
       scroll(1_404);
       expect(screen.queryByRole("button", { name: "Scroll to bottom" })).not.toBeInTheDocument();
+      // Back at the tail, streaming growth sticks instead of stranding the reader.
       mockScrollGeometry(scroller, 2_100, 500, scroller.scrollTop);
       act(() => window.dispatchEvent(new Event("resize")));
       clock.frame(0);
-      expect(scroller.scrollTop).toBe(1_404);
+      expect(scroller.scrollTop).toBe(1_600);
     }
 
     resetViewportScenario();

@@ -193,15 +193,45 @@ describe("thread-motion", () => {
         coordinator.handleUserScrollIntent(true, true);
         expect(coordinator.observeScroll(true)).toBe("automatic");
         expect(onAutoFollow).toHaveBeenCalledTimes(1);
-        expect(coordinator.snapshot().mode).toBe("idle");
+        expect(coordinator.snapshot().mode).toBe("follow-latest");
         camera.jumpTo.mockClear();
         camera.navigateTo.mockClear();
         setGeometry({ scrollHeight: 2_400 });
         coordinator.invalidateGeometry();
         advanceFrame();
-        expect(camera.jumpTo).not.toHaveBeenCalled();
+        expect(camera.jumpTo).toHaveBeenCalledWith(1_900);
         expect(camera.navigateTo).not.toHaveBeenCalled();
+        coordinator.takeUserControl();
+        camera.jumpTo.mockClear();
+        setGeometry({ scrollHeight: 2_600 });
+        coordinator.invalidateGeometry();
+        advanceFrame();
+        expect(camera.jumpTo).not.toHaveBeenCalled();
       }
+    });
+
+    it("promotes idle/reading-prompt to follow when the reader is already at the tail", () => {
+      const { camera, coordinator, advanceFrame, setGeometry, settleCamera } = motionHarness();
+      coordinator.updateTurn("turn-1");
+      coordinator.anchorSubmittedPrompt("prompt-1");
+      advanceFrame();
+      settleCamera();
+      expect(coordinator.snapshot().mode).toBe("reading-prompt");
+      // Parked on the prompt, far from the tail: growth must not follow.
+      setGeometry({ scrollHeight: 2_200 });
+      coordinator.invalidateGeometry();
+      advanceFrame();
+      expect(camera.jumpTo).not.toHaveBeenCalled();
+      expect(coordinator.snapshot().mode).toBe("reading-prompt");
+      // Reader at the tail: promotion keeps streaming pinned.
+      setGeometry({ scrollTop: 1_700, promptTop: 404 });
+      coordinator.invalidateGeometry();
+      advanceFrame();
+      expect(coordinator.snapshot().mode).toBe("follow-latest");
+      setGeometry({ scrollHeight: 2_400 });
+      coordinator.invalidateGeometry();
+      advanceFrame();
+      expect(camera.jumpTo).toHaveBeenCalledWith(1_900);
     });
 
     it("manages restored turns, opening layout settlement, and explicit idle tail pinning", () => {
@@ -283,12 +313,13 @@ describe("thread-motion", () => {
         expect(camera.navigateTo.mock.calls).toEqual([[1_200], [1_350]]);
         setCameraFollowing(false);
         expect(coordinator.observeScroll(true)).toBe("navigation");
-        expect(coordinator.snapshot().mode).toBe("idle");
+        // Explicit tail navigation keeps following during an active turn.
+        expect(coordinator.snapshot().mode).toBe("follow-latest");
         camera.jumpTo.mockClear();
         setGeometry({ scrollTop: 1_600, scrollHeight: 2_300 });
         coordinator.invalidateGeometry();
         advanceFrame();
-        expect(camera.jumpTo).not.toHaveBeenCalled();
+        expect(camera.jumpTo).toHaveBeenCalledWith(1_800);
       }
 
       {
@@ -470,14 +501,17 @@ describe("thread-motion", () => {
       expect(coordinator.snapshot().mode).toBe("browsing-history");
       expect(camera.cancel).toHaveBeenCalledTimes(1);
 
-      // Scrolling down to the bottom manually must not opt back into stream follow.
+      // Scrolling down to the bottom manually opts back into tail follow
+      // (jumpTo, not the smooth stream glide reserved for explicit navigation).
       coordinator.handleUserScrollIntent(true, true);
       expect(coordinator.observeScroll(true)).toBe("automatic");
-      expect(coordinator.snapshot().mode).toBe("idle");
+      expect(coordinator.snapshot().mode).toBe("follow-latest");
       camera.followTo.mockClear();
+      camera.jumpTo.mockClear();
       setGeometry({ scrollTop: 1_448, scrollHeight: 2_000 });
       coordinator.reconcileObservedGeometry();
       expect(camera.followTo).not.toHaveBeenCalled();
+      expect(camera.jumpTo).toHaveBeenCalledWith(1_500);
 
       // Clicking the arrow again resumes following.
       expect(coordinator.navigateLatestTo(1_500)).toBe("started");
