@@ -44,7 +44,7 @@ def _cgroup_limits(proc: Path) -> Iterator[int]:
 
     for entry in mounts:
         mount, fs = entry.split(" - ", 1)
-        kind, _, options = fs.split()
+        kind, _, options = fs.split(maxsplit=2)
         if kind not in groups or (kind == "cgroup" and "memory" not in options.split(",")):
             continue
         root, point = (re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), field)
